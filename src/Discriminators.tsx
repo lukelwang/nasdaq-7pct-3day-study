@@ -4,7 +4,6 @@ import './matrix.css';
 
 type Comparison = StudyData['discriminators']['deduplicated_episodes_20d'][number];
 type Distribution = { n: number; mean: number; median: number; hit_rate_pct: number; q25: number; q75: number; iqr: number; min: number; max: number };
-const features = ['vix_close', 'drawdown_cycle_pct', 'pct_vs_sma200', 'rv20_ann_pct', 'days_below_sma200', 'fwd_10d'];
 const isDistribution = (value: Comparison['major_bottom']): value is Distribution => typeof value.median === 'number';
 
 function RangeComparison({ item }: { item: Comparison }) {
@@ -46,17 +45,15 @@ export function Discriminators({ data }: { data: StudyData }) {
       <div className="discriminator-legend"><span className="discriminator-bottom-dot" />Major Bottom <span className="discriminator-nonbottom-dot" />Non-Bottom combined</div>
     </div>
     <article className="panel defense-panel">
-      <div className="defense-copy"><span className="matrix-eyebrow">Post-signal confirmation</span><h3>Did the signal-day low hold?</h3><p>{defense.label}</p><span className="defense-gap">{'+' + defense.median_diff_bottom_minus_nonbottom.toFixed(1)} pp <small>difference between outcome groups</small></span></div>
+      <div className="defense-copy"><span className="matrix-eyebrow">Post-signal observation</span><h3>Did the signal-day low hold?</h3><p>{defense.label}</p><span className="defense-gap">{defense.median_diff_bottom_minus_nonbottom > 0 ? '+' : ''}{defense.median_diff_bottom_minus_nonbottom.toFixed(1)} pp <small>difference between outcome groups</small></span></div>
       <div className="defense-bars">{groups.map(({ label, stats, className, events }) => typeof stats.rate_pct === 'number' && <div className={`defense-row ${className}`} key={label}>
         <div><span>{label}</span><strong>{stats.rate_pct.toFixed(1)}%</strong></div>
         <div className="defense-track"><span style={{ width: `${stats.rate_pct}%` }} /></div>
         <small>{events.filter(row => row.held_signal_low_21d).length} / {stats.n} held · n={stats.n}</small>
       </div>)}</div>
     </article>
-    <div className="discriminator-grid">{features.map(feature => {
-      const item = comparisons.find(entry => entry.feature === feature);
-      return item ? <RangeComparison key={feature} item={item} /> : null;
-    })}</div>
+    <div className="discriminator-grid">{comparisons.filter(item => isDistribution(item.major_bottom) && isDistribution(item.non_bottom_combined))
+      .map(item => <RangeComparison key={item.feature} item={item} />)}</div>
     <p className="matrix-footnote">Bars show the middle half of observations (Q25–Q75). The mark is the median and the line spans min–max. Each card uses its own scale. Non-Bottom combines Tradable Rally then Roll and Rollover / Chop. Source: discriminators in the study dataset.</p>
     <p className="matrix-footnote">{data.metadata.data_caveats.find(caveat => caveat.startsWith('VIX'))}</p>
   </div>;

@@ -179,9 +179,9 @@ export function EventStudy({ data, onSelect, selectedDate }: {
         onClick={event => { const hit = nearest(event); if (hit) { setHover(hit); onSelect(hit.date); } }}
         onFocus={event => { if (event.target === event.currentTarget && !active) setHover({ index: tZero, date: selected?.date ?? events[0].date }); }}
         onKeyDown={navigate}>
-        <title>Historical Nasdaq Composite price paths, indexed to 100 at signal close</title>
+        <title>Historical normalized price paths, indexed to 100 at signal close</title>
         <rect x={M.left} y={M.top} width={W - M.left - M.right} height={H - M.top - M.bottom} className="es-plot-bg" />
-        {yTicks.map(value => <g key={value}><line className="es-grid" x1={M.left} x2={W - M.right} y1={y(value)} y2={y(value)} /><text className="es-axis" x={M.left - 10} y={y(value) + 4} textAnchor="end">{value.toFixed(0)}</text></g>)}
+        {yTicks.map(value => <g key={value}><line className="es-grid" x1={M.left} x2={W - M.right} y1={y(value)} y2={y(value)} /><text className="es-axis" x={M.left - 10} y={y(value) + 4} textAnchor="end">{value.toFixed(Number.isInteger(value) ? 0 : 1)}</text></g>)}
         <line className="es-baseline" x1={M.left} x2={W - M.right} y1={y(100)} y2={y(100)} />
         <line className="es-zero" x1={x(tZero)} x2={x(tZero)} y1={M.top} y2={H - M.bottom} />
         <text className="es-zero-label" x={x(tZero) + 8} y={M.top - 9}>t = 0 · signal close</text>
@@ -211,7 +211,7 @@ export function EventStudy({ data, onSelect, selectedDate }: {
       <p>Hover to inspect. Click to pin. Keyboard: ← → day, ↑ ↓ signal, Enter pin.</p>
     </div>
     {selectedDate && <div className="es-selected-note"><span className="es-pin-dot" />Pinned: <strong>{selectedDate}</strong>{!selected && <span>outside these filters</span>}<a href="#explorer" onClick={() => onSelect(selectedDate)}>View episode ↓</a></div>}
-    <p className="es-method-note">Historical closes only. Each path equals 100 at its signal close. The band describes cross-sectional dispersion. Outcome labels are retrospective.</p>
+    <p className="es-method-note">Historical closes only. Each path equals 100 at its signal close. The band describes cross-sectional dispersion. Outcome buckets use the recorded event labels.</p>
   </div>;
 }
 
@@ -244,7 +244,7 @@ export function MiniPath({ event, data }: { event: EventRecord; data: StudyData 
           key.preventDefault(); setHoverIndex(Math.max(observed[0].index, Math.min(final.index, (index ?? times.indexOf(0)) + (key.key === 'ArrowRight' ? 1 : -1))));
         } else if (key.key === 'Escape') setHoverIndex(null);
       }}>
-      <title>{event.date}: observed normalized Nasdaq Composite closes</title>
+      <title>{event.date}: observed normalized closes</title>
       <line className="es-baseline" x1={M.left} x2={W - M.right} y1={y(100)} y2={y(100)} />
       <text className="es-axis" x={M.left - 8} y={y(100) + 4} textAnchor="end">100</text>
       <line className="es-zero" x1={x(times.indexOf(0))} x2={x(times.indexOf(0))} y1={20} y2={miniH - 34} />
@@ -252,7 +252,7 @@ export function MiniPath({ event, data }: { event: EventRecord; data: StudyData 
       <circle className="es-point" cx={x(final.index)} cy={y(final.value)} r={4} />
       {index !== null && <g><line className="es-crosshair" x1={x(index)} x2={x(index)} y1={20} y2={miniH - 34} /><circle className="es-point" cx={x(index)} cy={y(values[index] ?? 100)} r={4} /></g>}
       {(W < 620 ? [times[0], 0, 63, times[times.length - 1]] : [times[0], 0, 21, 63, times[times.length - 1]]).map(day => <text className="es-axis" key={day} x={x(times.indexOf(day))} y={miniH - 12} textAnchor="middle">{dayLabel(day)}d</text>)}
-      {!event.is_historical && <text className="es-axis es-unobserved" x={x(times.indexOf(70))} y={miniH / 2} textAnchor="middle">{W < 620 ? 'Not yet observed' : 'Forward path not yet observed'}</text>}
+      {final.index < times.length - 1 && <text className="es-axis es-unobserved" x={x(Math.round((final.index + times.length - 1) / 2))} y={miniH / 2} textAnchor="middle">{W < 620 ? 'Not yet observed' : 'Remaining path not yet observed'}</text>}
     </svg>
     <p className="es-mini-readout" role="status">{index !== null ? `${event.date} · day ${dayLabel(times[index])} · index ${values[index]?.toFixed(2)}` : `Observed through day ${dayLabel(times[final.index])} · index ${final.value.toFixed(2)}`}</p>
   </div>;

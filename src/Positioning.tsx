@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fmt, pct, topAnalogs, type StudyData } from './data'
+import { fmt, pct, topAnalogs, type EventRecord, type StudyData } from './data'
 import './explorer.css'
 
 const metricLabels = {
@@ -13,6 +13,13 @@ const metricLabels = {
   calc_3d_pct: '3-day close return',
 } as const
 
+export function forwardOutcomeStatus(event: Pick<EventRecord, 'fwd_1d' | 'fwd_5d' | 'fwd_10d' | 'fwd_21d' | 'fwd_42d' | 'fwd_63d' | 'fwd_126d' | 'fwd_252d'>) {
+  const outcomes = Object.entries(event).filter(([key]) => key.startsWith('fwd_')).map(([, value]) => value)
+  const observed = outcomes.filter(value => typeof value === 'number' && Number.isFinite(value)).length
+  if (observed === 0) return 'Forward outcomes are pending'
+  return observed === outcomes.length ? 'Forward outcomes are available' : 'Forward outcomes are partially available'
+}
+
 export function Positioning({ data, onSelect }: { data: StudyData; onSelect: (date: string) => void }) {
   const [withVix, setWithVix] = useState(false)
   const current = data.current_2026_12_18
@@ -20,6 +27,10 @@ export function Positioning({ data, onSelect }: { data: StudyData; onSelect: (da
   const historicalCount = data.events.filter(item => item.is_historical).length
   const vixCount = data.events.filter(item => item.is_historical && item.vix_close !== null).length
   const analogs = topAnalogs(data, withVix)
+  const stateFeatures = (current.analog_method_all_46.match(/\[([^\]]+)\]/)?.[1] ?? '')
+    .split(',').map(feature => feature.trim()).filter(feature => Object.hasOwn(current.positioning_vs_history, feature))
+  const featureLabels = stateFeatures.map(feature => metricLabels[feature as keyof typeof metricLabels])
+  const featureDescription = featureLabels.length ? `${featureLabels.length} state variables: ${featureLabels.join(', ')}` : 'recorded state model'
 
   return <div className="positioning-content">
     <div className="positioning-layout">
@@ -57,20 +68,20 @@ export function Positioning({ data, onSelect }: { data: StudyData; onSelect: (da
       </div>
 
       <aside className="prove-it-panel">
-        <span className="eyebrow">THE NEXT 10–21 TRADING DAYS</span>
-        <h3>The prove-it checklist</h3>
-        <p>Watch price defense and a reclaim of both moving averages. Reference levels are measured at the signal date.</p>
+        <span className="eyebrow">SIGNAL-DATE REFERENCES</span>
+        <h3>Key Price Levels to Watch</h3>
+        <p>Price levels and moving averages recorded for {event.date}.</p>
         <div className="prove-it-levels">
           {[
-            ['01', 'Defend the signal-day low', event.signal_day_low, 'First line of price defense'],
-            ['02', 'Hold the pre-3-day low', event.pre_3d_low, 'Deeper structural reference'],
-            ['03', 'Reclaim the 50 SMA', event.sma50, `${pct(event.pct_vs_sma50)} at the signal close`],
-            ['04', 'Reclaim the 200 SMA', event.sma200, `${pct(event.pct_vs_sma200)} at the signal close`],
+            ['01', 'Signal-day low', event.signal_day_low, 'Signal-date reference'],
+            ['02', 'Pre-3-day low', event.pre_3d_low, 'Pre-signal reference'],
+            ['03', '50 SMA', event.sma50, `${pct(event.pct_vs_sma50)} at the signal close`],
+            ['04', '200 SMA', event.sma200, `${pct(event.pct_vs_sma200)} at the signal close`],
           ].map(([number, label, level, hint]) => <div className="prove-it-level" key={number}>
             <span className="prove-it-number">{number}</span><div><span>{label}</span><strong>{fmt(Number(level))}</strong><small>{hint}</small></div>
           </div>)}
         </div>
-        <div className="prove-it-status"><span className="pending-dot" />Forward outcomes are pending</div>
+        <div className="prove-it-status"><span className="pending-dot" />{forwardOutcomeStatus(event)}</div>
         <button className="positioning-detail-link" onClick={() => onSelect(event.date)}>Inspect the current signal <span aria-hidden="true">↗</span></button>
       </aside>
     </div>
@@ -82,8 +93,8 @@ export function Positioning({ data, onSelect }: { data: StudyData; onSelect: (da
           <button aria-pressed={withVix} onClick={() => setWithVix(true)}>Include VIX · {vixCount}</button>
         </div>
       </div>
-      <p className="positioning-caption">{withVix ? `Standardized Euclidean distance including VIX, restricted to the ${vixCount} historical signals with VIX observations.` : `${current.analog_method_all_46}.`} Lower distance means a closer state match.</p>
-      <div className="table-wrap"><table className="analog-table"><caption className="sr-only">Top {analogs.length} quantitative analogs {withVix ? 'including VIX' : 'using five state variables'}</caption>
+      <p className="positioning-caption">{withVix ? `VIX-inclusive ranking. ${vixCount} historical signals have VIX observations. State-model reference features: ${featureDescription}.` : `${current.analog_method_all_46}. Features: ${featureDescription}.`} Rankings are ordered by the recorded distance.</p>
+      <div className="table-wrap"><table className="analog-table"><caption className="sr-only">Top {analogs.length} quantitative analogs {withVix ? 'including VIX' : `using ${featureDescription}`}</caption>
         <thead><tr><th>Rank / date</th><th>Market era</th><th>Outcome</th><th>Distance</th><th>+63d</th><th>+126d</th><th>+252d</th></tr></thead>
         <tbody>{analogs.map((analog, index) => <tr key={analog.date}>
           <td><span className="analog-rank">{String(index + 1).padStart(2, '0')}</span><button className="date-button" onClick={() => onSelect(analog.date)}>{analog.date}<span aria-hidden="true"> ↗</span></button></td>

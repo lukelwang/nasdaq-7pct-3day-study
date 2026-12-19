@@ -91,7 +91,7 @@ export function Matrix({ data }: { data: StudyData }) {
     <div className="panel matrix-panel">
       <div className="matrix-caption"><h3>Forward returns</h3><span>From signal-day close · trading days</span></div>
       <StatsTable rows={Object.entries(summary.horizons).map(([key, stats]) => [key.replace('fwd_', '+'), stats])} label="Horizon" />
-      <p className="matrix-footnote">Hit rate = returns above zero. IQR = Q75 − Q25 in percentage points. {dedup && isOutcome ? 'Source: derived from historical episode-first JSON event records using linear-interpolated percentiles. Event values are rounded in the source.' : 'Source: published summary_stats in the study dataset.'}</p>
+      <p className="matrix-footnote">Hit rate = returns above zero. IQR = Q75 − Q25 in percentage points. {dedup && isOutcome ? 'Source: derived from historical episode-first JSON event records using linear-interpolated percentiles. Calculations use the stored event values.' : 'Source: published summary_stats in the study dataset.'}</p>
     </div>
     <div className="matrix-undercuts">
       <article className="panel"><span className="matrix-eyebrow">Signal-day low undercut</span><strong>{pct(rates.undercut_signal_low_252d_pct)}</strong><p>Within +252 trading days</p><small>{days(rates.median_days_to_undercut_signal_low)} days · median time among undercuts</small></article>
@@ -100,7 +100,7 @@ export function Matrix({ data }: { data: StudyData }) {
     </div>
     <details className="panel matrix-risk" open>
       <summary>Excursion & risk detail <span>Close and intraday MFE / MAE</span></summary>
-      <p className="matrix-footnote">MFE = maximum favorable excursion; MAE = maximum adverse excursion, each relative to signal-day close. Expand the distribution beyond the endpoint return.</p>
+      <p className="matrix-footnote">MFE = maximum favorable excursion. MAE = maximum adverse excursion. Both are relative to signal-day close.</p>
       <StatsTable rows={riskRows} label="Excursion / window" />
       <p className="matrix-footnote">{data.metadata.data_caveats[0]}</p>
     </details>

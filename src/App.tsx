@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Component, Fragment, useEffect, useState, type ReactNode } from 'react'
 import { fmt, historicalEvents, loadStudyData, outcomeCounts, pct, rate, type StudyData } from './data'
 import { EventStudy } from './EventStudy'
 import { Matrix } from './Matrix'
 import { Discriminators } from './Discriminators'
-import { Positioning } from './Positioning'
+import { forwardOutcomeStatus, Positioning } from './Positioning'
 import { Explorer } from './Explorer'
 
 const sections = [
@@ -28,33 +28,34 @@ function Section({ index, intro, children }: { index: number; intro?: string; ch
 }
 
 function ExecutiveSummary({ data, onSelect }: { data: StudyData; onSelect: (date: string) => void }) {
-  const { metadata: meta, index_verification: verification, summary_stats: stats, current_2026_12_18: current } = data
+  const { metadata: meta, index_verification: verification, scan_discrepancies: scan, summary_stats: stats, current_2026_12_18: current } = data
   const episodes = historicalEvents(data, true)
   const outcomes = outcomeCounts(episodes)
   const bottomCount = episodes.filter(event => event.outcome_bucket === 'Major Bottom').length
   const bottomRate = bottomCount / episodes.length * 100
   const event = current.event
   const positioning = current.positioning_vs_history
+  const exactDates = verification.matched_dates === verification.total_mike_dates && scan.total_scan_hits === verification.total_mike_dates && scan.mike_table_count === verification.total_mike_dates && scan.in_scan_not_in_mike.length === 0 && scan.in_mike_not_in_scan.length === 0 && verification.transcription_audit.date_discrepancies === 0
   const defense = data.discriminators.deduplicated_episodes_20d.find(item => item.feature === 'held_signal_low_21d_pct')!
   const outcomeClass = (outcome: string) => outcome === 'Major Bottom' ? 'bottom' : outcome === 'Tradable Rally then Roll' ? 'rally' : 'rollover'
   return <>
     <div className="summary-lead">
       <div>
         <p className="eyebrow">Historical evidence</p>
-        <h3>A sharp rebound still needs confirmation.</h3>
-        <p>Only <strong>{rate(bottomRate)}</strong> of independent historical episodes were classified as major bottoms. The median one-month return was <strong>{pct(stats.deduplicated_episodes_20d.horizons.fwd_21d.median)}</strong>, while <strong>{rate(stats.deduplicated_episodes_20d.undercut_rates.undercut_3d_low_252d_pct)}</strong> eventually undercut their three-day pre-signal low within a year.</p>
+        <h3>Historical episode outcomes</h3>
+        <p><strong>{rate(bottomRate)}</strong> of historical episodes with a 20-trading-day cooldown were classified as major bottoms. The median one-month return was <strong>{pct(stats.deduplicated_episodes_20d.horizons.fwd_21d.median)}</strong>, while <strong>{rate(stats.deduplicated_episodes_20d.undercut_rates.undercut_3d_low_252d_pct)}</strong> undercut their three-day pre-signal low within a year.</p>
       </div>
       <div className="summary-evidence">
-        <span className="eyebrow">Confirmation to watch</span>
+        <span className="eyebrow">Signal-low comparison</span>
         <strong>{rate(defense.major_bottom.rate_pct)} <small>vs</small> {rate(defense.non_bottom_combined.rate_pct)}</strong>
         <p>Share of major-bottom and non-bottom episodes defending the signal-day low for the first 21 trading days.</p>
       </div>
     </div>
     <div className="kpi-grid">
-      <article className="kpi"><span>Replication match</span><strong>{verification.matched_dates}<small>/{verification.total_mike_dates}</small></strong><p>{meta.index_symbol} · exact date set</p></article>
-      <article className="kpi"><span>Independent episodes</span><strong>{episodes.length}<small>/{meta.historical_events}</small></strong><p>First signals · 20-day cooldown</p></article>
+      <article className="kpi"><span>Replication match</span><strong>{verification.matched_dates}<small>/{verification.total_mike_dates}</small></strong><p>{meta.index_symbol} · {exactDates ? 'exact date set' : `${scan.in_scan_not_in_mike.length} extra / ${scan.in_mike_not_in_scan.length} missing dates`}</p></article>
+      <article className="kpi"><span>Deduplicated episodes</span><strong>{episodes.length}<small>/{meta.historical_events}</small></strong><p>First signals · 20-day cooldown</p></article>
       <article className="kpi"><span>Major-bottom base rate</span><strong>{rate(bottomRate)}</strong><p>{bottomCount} of {episodes.length} episodes</p></article>
-      <article className="kpi"><span>One-year median return</span><strong className="positive">{pct(stats.deduplicated_episodes_20d.horizons.fwd_252d.median)}</strong><p>{rate(stats.deduplicated_episodes_20d.horizons.fwd_252d.hit_rate_pct)} positive · deduplicated</p></article>
+      <article className="kpi"><span>One-year median return</span><strong className={stats.deduplicated_episodes_20d.horizons.fwd_252d.median > 0 ? 'positive' : stats.deduplicated_episodes_20d.horizons.fwd_252d.median < 0 ? 'negative' : undefined}>{pct(stats.deduplicated_episodes_20d.horizons.fwd_252d.median)}</strong><p>{rate(stats.deduplicated_episodes_20d.horizons.fwd_252d.hit_rate_pct)} positive · deduplicated</p></article>
     </div>
     <div className="summary-bottom">
       <article className="panel outcome-card">
@@ -67,14 +68,14 @@ function ExecutiveSummary({ data, onSelect }: { data: StudyData; onSelect: (date
         </div>)}
       </article>
       <article className="spotlight">
-        <div className="card-heading"><span className="eyebrow">Current signal · {event.date}</span><span className="status-tag">Outcome pending</span></div>
+        <div className="card-heading"><span className="eyebrow">Current signal · {event.date}</span><span className="status-tag">{forwardOutcomeStatus(event)}</span></div>
         <h3>{fmt(event.close)} <small>{meta.index_symbol} close</small></h3>
         <div className="spotlight-values">
           <div><span>3-day return</span><strong>{pct(event.calc_3d_pct)}</strong></div>
           <div><span>VIX close</span><strong>{fmt(event.vix_close)}</strong><small>{rate(positioning.vix_close.pct_rank_all_46)} percentile</small></div>
           <div><span>Vs. 200 SMA</span><strong>{pct(event.pct_vs_sma200)}</strong><small>{rate(positioning.pct_vs_sma200.pct_rank_all_46)} percentile</small></div>
         </div>
-        <p>Historically low implied volatility and a shallow pullback make this signal an unusual setup. Watch the moving averages and the signal-day low.</p>
+        <p>VIX is at the {fmt(positioning.vix_close.pct_rank_all_46, 1)}th historical percentile. Cycle drawdown is at the {fmt(positioning.drawdown_cycle_pct.pct_rank_all_46, 1)}th percentile. Compare the full state distribution below.</p>
         <a className="spotlight-link" href="#positioning">Examine the current signal ↓</a><button type="button" onClick={() => onSelect(event.date)} className="spotlight-link">Open event detail ↗</button>
       </article>
     </div>
@@ -84,11 +85,14 @@ function ExecutiveSummary({ data, onSelect }: { data: StudyData; onSelect: (date
 function Methodology({ data }: { data: StudyData }) {
   const { metadata: meta, index_verification: verification, scan_discrepancies: scan, summary_stats: stats } = data
   const audit = verification.transcription_audit
+  const historical = historicalEvents(data)
+  const missingVix = historical.filter(event => event.vix_close === null).length
+  const missingHighLow = historical.filter(event => !event.has_intraday_hl).length
   return <div className="methodology-grid">
     <article className="panel method-rule">
       <h3>Replication rule</h3>
       <code>{meta.signal_rule}</code>
-      <p>Signal-day close determines eligibility. Full-history scan covers {scan.full_history_range}.</p>
+      <p>The recorded full-history scan covers {scan.full_history_range}.</p>
       <dl className="verification-grid">
         <div><dt>Matched dates</dt><dd>{verification.matched_dates}/{verification.total_mike_dates}</dd></div>
         <div><dt>Exact up-day matches</dt><dd>{verification.exact_up_days_matches}/{verification.total_mike_dates}</dd></div>
@@ -111,7 +115,7 @@ function Methodology({ data }: { data: StudyData }) {
       {audit.notes_discrepancies.map(note => <p className="muted" key={note}>{note}</p>)}
     </article>
     <article className="panel method-near">
-      <h3>Near misses</h3><p>Below both moving averages, but below the required return threshold.</p>
+      <h3>Near misses</h3><p>Recorded near misses from the full-history scan.</p>
       <div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">3-day return</th><th scope="col">Close</th></tr></thead><tbody>{scan.near_misses_ret3_6_85_to_7_00_under_both.map(row => <tr key={row.date}><td>{row.date}</td><td>{pct(row.ret3_pct)}</td><td>{fmt(row.close)}</td></tr>)}</tbody></table></div>
       <h3 className="subheading">Crossed above a moving average</h3>
       <p>{scan.crossed_above_sma50_or_sma200_on_day_t_count} excluded signals crossed above a moving average on day t.</p>
@@ -120,8 +124,9 @@ function Methodology({ data }: { data: StudyData }) {
     <article className="panel method-caveats">
       <h3>Interpretation & data caveats</h3>
       <ul>{meta.data_caveats.map(caveat => <li key={caveat}>{caveat}</li>)}</ul>
-      <p><strong>Clustering and hindsight.</strong> The {meta.historical_events} historical signals reduce to {stats.cooldown_sensitivity.cooldown_20d_episodes_hist}, {stats.cooldown_sensitivity.cooldown_42d_episodes_hist} and {stats.cooldown_sensitivity.cooldown_63d_episodes_hist} episodes using 20-, 42- and 63-trading-day cooldowns. Outcome labels are retrospective. Small subgroups and changing market regimes limit the precision of historical estimates.</p>
-      <p className="muted">Missing values appear as em dashes. The current signal has no observed forward returns in this dataset.</p>
+      <p><strong>Cooldown sensitivity.</strong> The {meta.historical_events} historical signals reduce to {stats.cooldown_sensitivity.cooldown_20d_episodes_hist}, {stats.cooldown_sensitivity.cooldown_42d_episodes_hist} and {stats.cooldown_sensitivity.cooldown_63d_episodes_hist} episodes using 20-, 42- and 63-trading-day cooldowns.</p>
+      <p>{missingVix} historical signals have no VIX observation. {missingHighLow} have no intraday high/low data.</p>
+      <p className="muted">Missing values appear as em dashes. {forwardOutcomeStatus(data.current_2026_12_18.event)} for the current signal in this dataset.</p>
     </article>
   </div>
 }
@@ -158,7 +163,7 @@ export function Study({ data }: { data: StudyData }) {
       <Section index={0}><ExecutiveSummary data={data} onSelect={openExplorer} /></Section>
       <Section index={1} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
       <Section index={2} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
-      <Section index={3} intro="Compare major bottoms with all other historical outcomes. Post-signal measures describe subsequent confirmation."><Discriminators data={data} /></Section>
+      <Section index={3} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
       <Section index={4} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
       <Section index={5} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
       <Section index={6}><Methodology data={data} /></Section>
@@ -167,16 +172,37 @@ export function Study({ data }: { data: StudyData }) {
   </>
 }
 
-export function App() {
+function describeError(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null; attempt: number }> {
+  state = { error: null as string | null, attempt: 0 }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: describeError(error) }
+  }
+
+  render() {
+    if (this.state.error !== null) return <main className="load-state" role="alert"><h1>Study could not be displayed</h1><p>{this.state.error}</p><button type="button" onClick={() => this.setState(({ attempt }) => ({ error: null, attempt: attempt + 1 }))}>Try again</button></main>
+    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
+  }
+}
+
+function StudyLoader() {
   const [data, setData] = useState<StudyData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    loadStudyData().then(value => { if (active) setData(value) }).catch(reason => { if (active) setError(String(reason.message ?? reason)) })
+    loadStudyData().then(value => { if (active) setData(value) }).catch(reason => { if (active) setError(describeError(reason)) })
     return () => { active = false }
   }, [attempt])
-  if (error) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
+  if (error !== null) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
   if (!data) return <main className="load-state" role="status"><span className="loading-dot" /><h1>Loading study data…</h1></main>
   return <Study data={data} />
+}
+
+export function App() {
+  return <ErrorBoundary><StudyLoader /></ErrorBoundary>
 }
