@@ -1,0 +1,182 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { fmt, historicalEvents, loadStudyData, outcomeCounts, pct, rate, type StudyData } from './data'
+import { EventStudy } from './EventStudy'
+import { Matrix } from './Matrix'
+import { Discriminators } from './Discriminators'
+import { Positioning } from './Positioning'
+import { Explorer } from './Explorer'
+
+const sections = [
+  ['summary', 'Summary', 'Executive summary'],
+  ['paths', 'Event paths', 'Event-study paths'],
+  ['returns', 'Returns & risk', 'Forward return & risk matrix'],
+  ['discriminators', 'Discriminators', 'Bottom vs rollover discriminators'],
+  ['positioning', 'Positioning', 'Current positioning & quantitative analogs'],
+  ['explorer', 'Date explorer', 'Full date explorer'],
+  ['methodology', 'Methodology', 'Methodology & caveats'],
+] as const
+
+function Section({ index, intro, children }: { index: number; intro?: string; children: ReactNode }) {
+  const [id, , title] = sections[index]
+  return <section id={id} className="study-section" aria-labelledby={`${id}-title`}>
+    <div className="section-heading">
+      <h2 id={`${id}-title`}>{title}</h2>
+      {intro && <p>{intro}</p>}
+    </div>
+    {children}
+  </section>
+}
+
+function ExecutiveSummary({ data, onSelect }: { data: StudyData; onSelect: (date: string) => void }) {
+  const { metadata: meta, index_verification: verification, summary_stats: stats, current_2026_12_18: current } = data
+  const episodes = historicalEvents(data, true)
+  const outcomes = outcomeCounts(episodes)
+  const bottomCount = episodes.filter(event => event.outcome_bucket === 'Major Bottom').length
+  const bottomRate = bottomCount / episodes.length * 100
+  const event = current.event
+  const positioning = current.positioning_vs_history
+  const defense = data.discriminators.deduplicated_episodes_20d.find(item => item.feature === 'held_signal_low_21d_pct')!
+  const outcomeClass = (outcome: string) => outcome === 'Major Bottom' ? 'bottom' : outcome === 'Tradable Rally then Roll' ? 'rally' : 'rollover'
+  return <>
+    <div className="summary-lead">
+      <div>
+        <p className="eyebrow">Historical evidence</p>
+        <h3>A sharp rebound still needs confirmation.</h3>
+        <p>Only <strong>{rate(bottomRate)}</strong> of independent historical episodes were classified as major bottoms. The median one-month return was <strong>{pct(stats.deduplicated_episodes_20d.horizons.fwd_21d.median)}</strong>, while <strong>{rate(stats.deduplicated_episodes_20d.undercut_rates.undercut_3d_low_252d_pct)}</strong> eventually undercut their three-day pre-signal low within a year.</p>
+      </div>
+      <div className="summary-evidence">
+        <span className="eyebrow">Confirmation to watch</span>
+        <strong>{rate(defense.major_bottom.rate_pct)} <small>vs</small> {rate(defense.non_bottom_combined.rate_pct)}</strong>
+        <p>Share of major-bottom and non-bottom episodes defending the signal-day low for the first 21 trading days.</p>
+      </div>
+    </div>
+    <div className="kpi-grid">
+      <article className="kpi"><span>Replication match</span><strong>{verification.matched_dates}<small>/{verification.total_mike_dates}</small></strong><p>{meta.index_symbol} · exact date set</p></article>
+      <article className="kpi"><span>Independent episodes</span><strong>{episodes.length}<small>/{meta.historical_events}</small></strong><p>First signals · 20-day cooldown</p></article>
+      <article className="kpi"><span>Major-bottom base rate</span><strong>{rate(bottomRate)}</strong><p>{bottomCount} of {episodes.length} episodes</p></article>
+      <article className="kpi"><span>One-year median return</span><strong className="positive">{pct(stats.deduplicated_episodes_20d.horizons.fwd_252d.median)}</strong><p>{rate(stats.deduplicated_episodes_20d.horizons.fwd_252d.hit_rate_pct)} positive · deduplicated</p></article>
+    </div>
+    <div className="summary-bottom">
+      <article className="panel outcome-card">
+        <div className="card-heading"><h3>Episode outcomes</h3><span>n = {episodes.length}</span></div>
+        <div className="outcome-track" role="img" aria-label={outcomes.map(([name, count]) => `${name}: ${count}`).join(', ')}>
+          {outcomes.map(([name, count]) => <span key={name} className={outcomeClass(name)} style={{ width: `${count / episodes.length * 100}%` }} />)}
+        </div>
+        {outcomes.map(([name, count]) => <div className="outcome-row" key={name}>
+          <span><i className={`swatch ${outcomeClass(name)}`} />{name}</span><strong>{count}</strong><span>{rate(count / episodes.length * 100)}</span>
+        </div>)}
+      </article>
+      <article className="spotlight">
+        <div className="card-heading"><span className="eyebrow">Current signal · {event.date}</span><span className="status-tag">Outcome pending</span></div>
+        <h3>{fmt(event.close)} <small>{meta.index_symbol} close</small></h3>
+        <div className="spotlight-values">
+          <div><span>3-day return</span><strong>{pct(event.calc_3d_pct)}</strong></div>
+          <div><span>VIX close</span><strong>{fmt(event.vix_close)}</strong><small>{rate(positioning.vix_close.pct_rank_all_46)} percentile</small></div>
+          <div><span>Vs. 200 SMA</span><strong>{pct(event.pct_vs_sma200)}</strong><small>{rate(positioning.pct_vs_sma200.pct_rank_all_46)} percentile</small></div>
+        </div>
+        <p>Historically low implied volatility and a shallow pullback make this signal an unusual setup. Watch the moving averages and the signal-day low.</p>
+        <a className="spotlight-link" href="#positioning">Examine the current signal ↓</a><button type="button" onClick={() => onSelect(event.date)} className="spotlight-link">Open event detail ↗</button>
+      </article>
+    </div>
+  </>
+}
+
+function Methodology({ data }: { data: StudyData }) {
+  const { metadata: meta, index_verification: verification, scan_discrepancies: scan, summary_stats: stats } = data
+  const audit = verification.transcription_audit
+  return <div className="methodology-grid">
+    <article className="panel method-rule">
+      <h3>Replication rule</h3>
+      <code>{meta.signal_rule}</code>
+      <p>Signal-day close determines eligibility. Full-history scan covers {scan.full_history_range}.</p>
+      <dl className="verification-grid">
+        <div><dt>Matched dates</dt><dd>{verification.matched_dates}/{verification.total_mike_dates}</dd></div>
+        <div><dt>Exact up-day matches</dt><dd>{verification.exact_up_days_matches}/{verification.total_mike_dates}</dd></div>
+        <div><dt>Extra / missing dates</dt><dd>{scan.in_scan_not_in_mike.length} / {scan.in_mike_not_in_scan.length}</dd></div>
+        <div><dt>Below both SMAs at signal</dt><dd>{verification.under_both_at_t_count}</dd></div>
+        <div><dt>Below both at t−3</dt><dd>{verification.under_both_at_t_minus_3_count}</dd></div>
+        <div><dt>Below both all three days</dt><dd>{verification.under_both_all_3_days_count}</dd></div>
+      </dl>
+    </article>
+    <article className="panel method-sources">
+      <h3>Data provenance</h3>
+      <dl>{Object.entries(meta.data_sources).map(([name, source]) => <div key={name}><dt>{name.replaceAll('_', ' ')}</dt><dd>{source}</dd></div>)}</dl>
+      <p className="muted">Study generated {meta.generated_at_utc}</p>
+    </article>
+    <article className="panel method-discrepancies">
+      <h3>3-day return discrepancies</h3>
+      <p>{verification.dates_with_diff_gt_0_015pct.length} dates exceed a difference of 0.015 percentage points. Maximum absolute difference {fmt(verification.max_abs_diff_3d_pct)} pp.</p>
+      <div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Webster</th><th scope="col">Recalculated</th><th scope="col">Difference (pp)</th></tr></thead><tbody>{verification.dates_with_diff_gt_0_015pct.map(row => <tr key={row.date}><td>{row.date}</td><td>{pct(row.mike_3d_pct)}</td><td>{pct(row.calc_3d_pct)}</td><td>{fmt(row.diff_3d_pct)}</td></tr>)}</tbody></table></div>
+      <p className="muted">Source-table audit checked {audit.csv_vs_image_rows_checked} rows with {audit.date_discrepancies} date, {audit.up_days_discrepancies} up-day and {audit.move_3d_pct_discrepancies} return discrepancies.</p>
+      {audit.notes_discrepancies.map(note => <p className="muted" key={note}>{note}</p>)}
+    </article>
+    <article className="panel method-near">
+      <h3>Near misses</h3><p>Below both moving averages, but below the required return threshold.</p>
+      <div className="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">3-day return</th><th scope="col">Close</th></tr></thead><tbody>{scan.near_misses_ret3_6_85_to_7_00_under_both.map(row => <tr key={row.date}><td>{row.date}</td><td>{pct(row.ret3_pct)}</td><td>{fmt(row.close)}</td></tr>)}</tbody></table></div>
+      <h3 className="subheading">Crossed above a moving average</h3>
+      <p>{scan.crossed_above_sma50_or_sma200_on_day_t_count} excluded signals crossed above a moving average on day t.</p>
+      <div className="table-wrap scan-table"><table><thead><tr><th scope="col">Date</th><th scope="col">3-day</th><th scope="col">Close</th><th scope="col">50 SMA</th><th scope="col">200 SMA</th></tr></thead><tbody>{scan.crossed_above_sma50_or_sma200_examples.map(row => <tr key={row.date}><td>{row.date}</td><td>{pct(row.ret3_pct)}</td><td>{fmt(row.close)}</td><td className={row.close >= row.sma50 ? 'above-sma' : ''}>{fmt(row.sma50)}</td><td className={row.close >= row.sma200 ? 'above-sma' : ''}>{fmt(row.sma200)}</td></tr>)}</tbody></table></div>
+    </article>
+    <article className="panel method-caveats">
+      <h3>Interpretation & data caveats</h3>
+      <ul>{meta.data_caveats.map(caveat => <li key={caveat}>{caveat}</li>)}</ul>
+      <p><strong>Clustering and hindsight.</strong> The {meta.historical_events} historical signals reduce to {stats.cooldown_sensitivity.cooldown_20d_episodes_hist}, {stats.cooldown_sensitivity.cooldown_42d_episodes_hist} and {stats.cooldown_sensitivity.cooldown_63d_episodes_hist} episodes using 20-, 42- and 63-trading-day cooldowns. Outcome labels are retrospective. Small subgroups and changing market regimes limit the precision of historical estimates.</p>
+      <p className="muted">Missing values appear as em dashes. The current signal has no observed forward returns in this dataset.</p>
+    </article>
+  </div>
+}
+
+export function Study({ data }: { data: StudyData }) {
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [activeSection, setActiveSection] = useState('summary')
+  const { metadata: meta } = data
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) setActiveSection(entry.target.id)
+    }, { rootMargin: '-12% 0px -70% 0px' })
+    for (const [id] of sections) {
+      const element = document.getElementById(id)
+      if (element) observer.observe(element)
+    }
+    return () => observer.disconnect()
+  }, [])
+  function openExplorer(date: string) {
+    setSelectedDate(date)
+    document.getElementById('explorer')?.scrollIntoView?.({ behavior: 'smooth' })
+  }
+  return <>
+    <header className="masthead">
+      <div className="masthead-inner">
+        <div className="masthead-meta"><span>{meta.index_name} <span className="ticker">{meta.index_symbol}</span></span><span>As of {meta.as_of_date}</span></div>
+        <h1>{meta.title}</h1>
+        <p>{data.events[0].date.slice(0, 4)}–{meta.as_of_date.slice(0, 4)} · {meta.total_events} signal dates · {meta.deduplicated_historical_episodes_20d} historical episodes</p>
+      </div>
+    </header>
+    <nav className="section-nav" aria-label="Study sections"><div className="nav-inner">{sections.map(([id, label]) => <a key={id} href={`#${id}`} className={activeSection === id ? 'active' : ''} aria-current={activeSection === id ? 'location' : undefined} onClick={() => setActiveSection(id)}>{label}</a>)}</div></nav>
+    <main className="study-content">
+      <Section index={0}><ExecutiveSummary data={data} onSelect={openExplorer} /></Section>
+      <Section index={1} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
+      <Section index={2} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
+      <Section index={3} intro="Compare major bottoms with all other historical outcomes. Post-signal measures describe subsequent confirmation."><Discriminators data={data} /></Section>
+      <Section index={4} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
+      <Section index={5} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
+      <Section index={6}><Methodology data={data} /></Section>
+    </main>
+    <footer className="site-footer"><span>{meta.index_name} · Event study</span><span>Data as of {meta.as_of_date}</span><a href="#summary">Back to summary ↑</a></footer>
+  </>
+}
+
+export function App() {
+  const [data, setData] = useState<StudyData | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    loadStudyData().then(value => { if (active) setData(value) }).catch(reason => { if (active) setError(String(reason.message ?? reason)) })
+    return () => { active = false }
+  }, [attempt])
+  if (error) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
+  if (!data) return <main className="load-state" role="status"><span className="loading-dot" /><h1>Loading study data…</h1></main>
+  return <Study data={data} />
+}
