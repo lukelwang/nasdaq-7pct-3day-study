@@ -1,0 +1,15 @@
+.followup2-prose { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.followup2-prose ul, .followup2-prose ol { margin: 0; padding-left: 1.3rem; }
+.followup2-prose li + li { margin-top: 10px; }
+.followup2-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.followup2-chart { margin: 0; display: grid; align-content: start; gap: 12px; }
+.followup2-chart:first-child, .followup2-chart:last-child { grid-column: 1 / -1; }
+.followup2-chart figcaption { font-weight: 650; }
+.followup2-chart a { display: grid; gap: 8px; justify-items: start; font-size: .85rem; }
+.followup2-chart img { display: block; width: 100%; height: auto; }
+.followup2-chart:first-child img { max-width: 1000px; justify-self: center; }
+.followup2 .followup-table th, .followup2 .followup-table td { white-space: normal; min-width: 100px; }
+.followup2 .followup-table tbody th { text-align: left; }
+@media (max-width: 700px) {
+  .followup2-charts { grid-template-columns: minmax(0, 1fr); }
+}

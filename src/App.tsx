@@ -7,10 +7,13 @@ import { forwardOutcomeStatus, Positioning } from './Positioning'
 import { Explorer } from './Explorer'
 import { Followup } from './Followup'
 import { loadFollowupData, type FollowupData } from './followupData'
+import { Followup2 } from './Followup2'
+import { loadFollowup2Data, type Followup2Data } from './followup2Data'
 
 const sections = [
   ['summary', 'Summary', 'Executive summary'],
   ['followup', 'Follow-up', 'Three-up-day follow-up study'],
+  ['followup2', 'Follow-up 2', 'Bar-by-bar follow-up 2'],
   ['paths', 'Event paths', 'Event-study paths'],
   ['returns', 'Returns & risk', 'Forward return & risk matrix'],
   ['discriminators', 'Discriminators', 'Bottom vs rollover discriminators'],
@@ -134,8 +137,9 @@ function Methodology({ data }: { data: StudyData }) {
   </div>
 }
 
-export function Study({ data, followup, followupError, retryFollowup }: {
+export function Study({ data, followup, followupError, retryFollowup, followup2, followup2Error, retryFollowup2 }: {
   data: StudyData; followup?: FollowupData; followupError?: string | null; retryFollowup?: () => void
+  followup2?: Followup2Data; followup2Error?: string | null; retryFollowup2?: () => void
 }) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState('summary')
@@ -173,12 +177,19 @@ export function Study({ data, followup, followupError, retryFollowup }: {
             : <Followup data={followup} />}
         </ErrorBoundary>
       </Section>
-      <Section index={2} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
-      <Section index={3} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
-      <Section index={4} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
-      <Section index={5} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
-      <Section index={6} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
-      <Section index={7}><Methodology data={data} /></Section>
+      <Section index={2}>
+        <ErrorBoundary renderError={(error, retry) => <FollowupError title="Follow-up 2 could not be displayed" error={error} onRetry={() => { retryFollowup2?.(); retry() }} />}>
+          {followup2Error != null ? <FollowupError title="Follow-up 2 data unavailable" error={followup2Error} onRetry={retryFollowup2} />
+            : followup2 === undefined ? <div className="panel" role="status">Loading follow-up 2 data…</div>
+            : <Followup2 data={followup2} />}
+        </ErrorBoundary>
+      </Section>
+      <Section index={3} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
+      <Section index={4} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
+      <Section index={5} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
+      <Section index={6} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
+      <Section index={7} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
+      <Section index={8}><Methodology data={data} /></Section>
     </main>
     <footer className="site-footer"><span>{meta.index_name} · Event study</span><span>Data as of {meta.as_of_date}</span><a href="#summary">Back to summary ↑</a></footer>
   </>
@@ -218,6 +229,9 @@ function StudyLoader() {
   const [followup, setFollowup] = useState<FollowupData>()
   const [followupError, setFollowupError] = useState<string | null>(null)
   const [followupAttempt, setFollowupAttempt] = useState(0)
+  const [followup2, setFollowup2] = useState<Followup2Data>()
+  const [followup2Error, setFollowup2Error] = useState<string | null>(null)
+  const [followup2Attempt, setFollowup2Attempt] = useState(0)
   useEffect(() => {
     let active = true
     loadStudyData().then(study => { if (active) setData(study) }).catch(reason => { if (active) setError(describeError(reason)) })
@@ -228,6 +242,16 @@ function StudyLoader() {
     loadFollowupData().then(result => { if (active) setFollowup(result) }).catch(reason => { if (active) setFollowupError(describeError(reason)) })
     return () => { active = false }
   }, [followupAttempt])
+  useEffect(() => {
+    let active = true
+    loadFollowup2Data().then(result => { if (active) setFollowup2(result) }).catch(reason => { if (active) setFollowup2Error(describeError(reason)) })
+    return () => { active = false }
+  }, [followup2Attempt])
+  function retryFollowup2() {
+    setFollowup2(undefined)
+    setFollowup2Error(null)
+    setFollowup2Attempt(value => value + 1)
+  }
   function retryFollowup() {
     setFollowup(undefined)
     setFollowupError(null)
@@ -235,7 +259,7 @@ function StudyLoader() {
   }
   if (error !== null) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
   if (!data) return <main className="load-state" role="status"><span className="loading-dot" /><h1>Loading study data…</h1></main>
-  return <Study data={data} followup={followup} followupError={followupError} retryFollowup={retryFollowup} />
+  return <Study data={data} followup={followup} followupError={followupError} retryFollowup={retryFollowup} followup2={followup2} followup2Error={followup2Error} retryFollowup2={retryFollowup2} />
 }
 
 export function App() {
