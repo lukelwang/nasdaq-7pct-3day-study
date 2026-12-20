@@ -5,9 +5,12 @@ import { Matrix } from './Matrix'
 import { Discriminators } from './Discriminators'
 import { forwardOutcomeStatus, Positioning } from './Positioning'
 import { Explorer } from './Explorer'
+import { Followup } from './Followup'
+import { loadFollowupData, type FollowupData } from './followupData'
 
 const sections = [
   ['summary', 'Summary', 'Executive summary'],
+  ['followup', 'Follow-up', 'Three-up-day follow-up study'],
   ['paths', 'Event paths', 'Event-study paths'],
   ['returns', 'Returns & risk', 'Forward return & risk matrix'],
   ['discriminators', 'Discriminators', 'Bottom vs rollover discriminators'],
@@ -131,7 +134,7 @@ function Methodology({ data }: { data: StudyData }) {
   </div>
 }
 
-export function Study({ data }: { data: StudyData }) {
+export function Study({ data, followup }: { data: StudyData; followup: FollowupData }) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState('summary')
   const { metadata: meta } = data
@@ -161,12 +164,13 @@ export function Study({ data }: { data: StudyData }) {
     <nav className="section-nav" aria-label="Study sections"><div className="nav-inner">{sections.map(([id, label]) => <a key={id} href={`#${id}`} className={activeSection === id ? 'active' : ''} aria-current={activeSection === id ? 'location' : undefined} onClick={() => setActiveSection(id)}>{label}</a>)}</div></nav>
     <main className="study-content">
       <Section index={0}><ExecutiveSummary data={data} onSelect={openExplorer} /></Section>
-      <Section index={1} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
-      <Section index={2} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
-      <Section index={3} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
-      <Section index={4} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
-      <Section index={5} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
-      <Section index={6}><Methodology data={data} /></Section>
+      <Section index={1} intro={followup.metadata.title}><Followup data={followup} /></Section>
+      <Section index={2} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
+      <Section index={3} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
+      <Section index={4} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
+      <Section index={5} intro={`Place ${data.current_2026_12_18.event.date} against the historical distribution and the closest quantitative matches.`}><Positioning data={data} onSelect={openExplorer} /></Section>
+      <Section index={6} intro={`Inspect the complete ${meta.total_events}-date record with the original Webster notes and event-level measurements.`}><Explorer data={data} selectedDate={selectedDate} onSelect={setSelectedDate} onClose={() => setSelectedDate(null)} /></Section>
+      <Section index={7}><Methodology data={data} /></Section>
     </main>
     <footer className="site-footer"><span>{meta.index_name} · Event study</span><span>Data as of {meta.as_of_date}</span><a href="#summary">Back to summary ↑</a></footer>
   </>
@@ -190,17 +194,17 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: s
 }
 
 function StudyLoader() {
-  const [data, setData] = useState<StudyData | null>(null)
+  const [data, setData] = useState<{ study: StudyData; followup: FollowupData } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    loadStudyData().then(value => { if (active) setData(value) }).catch(reason => { if (active) setError(describeError(reason)) })
+    Promise.all([loadStudyData(), loadFollowupData()]).then(([study, followup]) => { if (active) setData({ study, followup }) }).catch(reason => { if (active) setError(describeError(reason)) })
     return () => { active = false }
   }, [attempt])
   if (error !== null) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
   if (!data) return <main className="load-state" role="status"><span className="loading-dot" /><h1>Loading study data…</h1></main>
-  return <Study data={data} />
+  return <Study data={data.study} followup={data.followup} />
 }
 
 export function App() {

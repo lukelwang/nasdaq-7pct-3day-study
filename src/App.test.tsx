@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import data from '../public/data/study_data.json'
+import followup from '../public/data/followup_data.json'
 import { App, ErrorBoundary, Study } from './App'
 import * as EventStudyModule from './EventStudy'
 import type { StudyData } from './data'
@@ -10,15 +11,28 @@ import { forwardOutcomeStatus } from './Positioning'
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const section = (id: string) => within(document.getElementById(id)!)
+const response = (payload: unknown) => ({ ok: true, json: async () => payload })
+const mockRuntimeData = (studyResponse = vi.fn().mockResolvedValue(response(data)), followupResponse = vi.fn().mockResolvedValue(response(followup))) => {
+  const fetchMock = vi.fn((url: string) => {
+    if (url === './data/study_data.json') return studyResponse()
+    if (url === './data/followup_data.json') return followupResponse()
+    throw new Error(`Unexpected fetch: ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
 
 describe('Webster study app', () => {
-  it('loads relative runtime data and renders seven sections and all 47 dates', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => data })
-    vi.stubGlobal('fetch', fetchMock)
+  it('loads relative runtime data and renders the original seven sections, the follow-up, and all 47 original dates', async () => {
+    const fetchMock = mockRuntimeData()
     render(<App />)
     expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('./data/study_data.json')
-    expect(document.querySelectorAll('main .study-section')).toHaveLength(7)
+    expect(fetchMock).toHaveBeenCalledWith('./data/followup_data.json')
+    expect(Array.from(document.querySelectorAll('main .study-section'), element => element.id)).toEqual([
+      'summary', 'followup', 'paths', 'returns', 'discriminators', 'positioning', 'explorer', 'methodology',
+    ])
+    expect(screen.getByRole('link', { name: 'Follow-up' })).toHaveAttribute('href', '#followup')
     expect(screen.getByRole('navigation', { name: 'Study sections' })).toBeInTheDocument()
     expect(screen.getAllByTestId('event-row')).toHaveLength(47)
     expect(section('explorer').getByRole('button', { name: `Inspect signal ${data.metadata.as_of_date}` })).toBeInTheDocument()
@@ -26,8 +40,67 @@ describe('Webster study app', () => {
     expect(section('methodology').getByText(data.metadata.data_caveats[0])).toBeInTheDocument()
   })
 
+  it('renders the follow-up interpretation and reconciles the historical sample and current signal to the JSON', async () => {
+    mockRuntimeData()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Three-up-day follow-up study' })
+    const followupSection = section('followup')
+    const interpretation = followup.interpretation
+    const current = interpretation.current_price_action
+    for (const item of [...interpretation.takeaways, current.note, current.closing_range_reading, current.gain_reading,
+      current.position_reading, current.caution_still_holds, current.closest_analogs.summary,
+      ...interpretation.bottom_confirmation, ...interpretation.rollover_warning, ...interpretation.caveats]) {
+      expect(followupSection.getByText(item)).toBeVisible()
+    }
+    const historical = followup.events.filter(event => event.is_historical)
+    const green = historical.filter(event => event.color_group === 'green').length
+    const orange = historical.filter(event => event.color_group === 'orange').length
+    expect([historical.length, green, orange, current.latest_close_in_data]).toEqual([21, 7, 14, '2026-12-18'])
+    const sample = followupSection.getByLabelText('Filtered historical sample')
+    expect(sample).toHaveTextContent(`${historical.length} historical filtered dates`)
+    expect(sample).toHaveTextContent(`${green} green`)
+    expect(sample).toHaveTextContent(`${orange} orange`)
+    expect(followupSection.getByRole('heading', { name: `How to read the price action now (${current.latest_close_in_data})` })).toBeVisible()
+    expect(Array.from(document.querySelectorAll('#followup h3'), heading => heading.textContent)).toEqual([
+      'What the filtered study teaches', `How to read the price action now (${current.latest_close_in_data})`,
+      'What would confirm a bottom', 'What would warn of a rollover', 'Caveats', 'Supporting evidence',
+    ])
+    const evidence = document.querySelectorAll<HTMLDetailsElement>('#followup details')
+    expect(evidence).toHaveLength(6)
+    for (const disclosure of evidence) {
+      expect(disclosure.open).toBe(false)
+      fireEvent.click(disclosure.querySelector('summary')!)
+      expect(disclosure.open).toBe(true)
+    }
+    const eventTable = followupSection.getByRole('table', { name: 'Filtered events' })
+    const rows = within(eventTable).getAllByRole('row')
+    expect(rows).toHaveLength(followup.events.length + 1)
+    const currentRow = rows.find(row => within(row).queryByRole('rowheader', { name: current.latest_close_in_data }))!
+    expect(currentRow).toHaveTextContent(`+${current.calc_3d_pct.toFixed(2)}%`)
+    expect(currentRow).toHaveTextContent('blue')
+    expect(currentRow).toHaveTextContent('—')
+    const headlineTable = followupSection.getByRole('table', { name: 'Sample comparisons' })
+    const filtered = followup.filtered_vs_yesterday.filtered_21
+    const filteredRow = within(headlineTable).getByRole('rowheader', { name: filtered.label }).closest('tr')!
+    expect(filteredRow).toHaveTextContent(`${filtered.major_bottom_share_pct}%`)
+    expect(filteredRow).toHaveTextContent(`${filtered.horizons.fwd_21d.median}% (${filtered.horizons.fwd_21d.hit_rate_pct}%)`)
+    expect(followupSection.getByRole('table', { name: 'Dropped dates' })).toHaveTextContent(followup.date_reconciliation.dropped_three_up_dates[0])
+  })
+
+  it('uses the runtime follow-up interpretation rather than bundled copy', async () => {
+    const payload = structuredClone(followup)
+    payload.interpretation.takeaways[0] = 'Updated follow-up takeaway from the runtime payload.'
+    payload.interpretation.current_price_action.position_reading = 'Updated price-action reading from the runtime payload.'
+    mockRuntimeData(undefined, vi.fn().mockResolvedValue(response(payload)))
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Three-up-day follow-up study' })
+    expect(section('followup').getByText(payload.interpretation.takeaways[0])).toBeVisible()
+    expect(section('followup').getByText(payload.interpretation.current_price_action.position_reading)).toBeVisible()
+    expect(section('followup').queryByText(followup.interpretation.takeaways[0])).not.toBeInTheDocument()
+  })
+
   it('filters and sorts explorer rows, then opens the current signal with missing forward returns', () => {
-    render(<Study data={data} />)
+    render(<Study data={data} followup={followup} />)
     const explorer = section('explorer')
     const search = explorer.getByRole('searchbox')
     fireEvent.change(search, { target: { value: data.metadata.as_of_date } })
@@ -56,7 +129,7 @@ describe('Webster study app', () => {
   })
 
   it('restores explorer focus to search when the opening date is filtered out', () => {
-    render(<Study data={data} />)
+    render(<Study data={data} followup={followup} />)
     const explorer = section('explorer')
     const trigger = explorer.getByRole('button', { name: 'Inspect signal 1974-10-11' })
     trigger.focus()
@@ -78,7 +151,7 @@ describe('Webster study app', () => {
   })
 
   it('switches independent sample and breakdown in the matrix, discriminator and analog model', () => {
-    render(<Study data={data} />)
+    render(<Study data={data} followup={followup} />)
     const matrix = section('returns')
     fireEvent.click(matrix.getByRole('button', { name: /Deduplicated 23 episodes/ }))
     expect(matrix.getByText('n = 23')).toBeInTheDocument()
@@ -111,7 +184,7 @@ describe('Webster study app', () => {
     changed.current_2026_12_18.positioning_vs_history.drawdown_cycle_pct.pct_rank_all_46 = 44.4
     changed.current_2026_12_18.analog_method_all_46 = 'Recorded state model [drawdown_cycle_pct, pct_vs_sma200]'
     changed.metadata.data_caveats = ['Updated caveat from the payload.']
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => changed }))
+    mockRuntimeData(vi.fn().mockResolvedValue(response(changed)))
     render(<App />)
     expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
     const summary = section('summary')
@@ -137,8 +210,7 @@ describe('Webster study app', () => {
   it.each(malformedCases)('shows a descriptive error and retries for malformed %s', async (field, mutate) => {
     const payload = structuredClone(data)
     mutate(payload)
-    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => payload }).mockResolvedValueOnce({ ok: true, json: async () => data })
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = mockRuntimeData(vi.fn().mockResolvedValueOnce(response(payload)).mockResolvedValueOnce(response(data)))
     render(<App />)
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Invalid study data')
@@ -146,7 +218,7 @@ describe('Webster study app', () => {
     expect(screen.queryByRole('heading', { name: data.metadata.title })).not.toBeInTheDocument()
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('catches an unexpected component render error and remounts after retry', () => {
@@ -166,8 +238,7 @@ describe('Webster study app', () => {
   })
 
   it('protects the complete loaded app from render failures and reloads data on retry', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => data })
-    vi.stubGlobal('fetch', fetchMock)
+    const fetchMock = mockRuntimeData()
     const spy = vi.spyOn(EventStudyModule, 'EventStudy').mockImplementation(() => { throw new Error('Unexpected event-chart failure') })
     try {
       render(<App />, { onCaughtError: () => {} })
@@ -176,13 +247,22 @@ describe('Webster study app', () => {
       spy.mockRestore()
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
       expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
-      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(fetchMock).toHaveBeenCalledTimes(4)
     } finally { spy.mockRestore() }
   })
 
+  it('retries if the follow-up runtime data is unavailable', async () => {
+    mockRuntimeData(undefined, vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce(response(followup)))
+    render(<App />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Unable to load follow-up data (HTTP 404)')
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Three-up-day follow-up study' })).toBeInTheDocument()
+    expect(screen.getAllByTestId('event-row')).toHaveLength(47)
+  })
+
   it('shows a recoverable runtime data error', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce({ ok: true, json: async () => data })
-    vi.stubGlobal('fetch', fetchMock)
+    mockRuntimeData(vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce(response(data)))
     render(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent('404')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
