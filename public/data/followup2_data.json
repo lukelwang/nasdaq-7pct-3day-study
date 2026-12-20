@@ -1896,7 +1896,7 @@
             },
             {
               "type": "paragraph",
-              "text": "**Signal close and signal-day low (did the thrust keep its gains?).** Worked cases kept closes at or above the signal close. Only 1 of 7 worked cases had 2+ closes below the signal close in the first 5 bars, against 9 of 9 early failures. All 9 early failures closed below the signal-day low within 21 bars, against 2 of 7 worked cases (1980 at +13, 2001-10-04 at +3). 2001-10-04 is the green case that undercut early and recovered the next day."
+              "text": "**Signal close and signal-day low (did the thrust keep its gains?).** Worked cases kept closes at or above the signal close. None of the 7 worked cases had 2+ closes below the signal close in the first 5 bars, against 9 of 9 early failures. All 9 early failures closed below the signal-day low within 21 bars, against 2 of 7 worked cases (1980 at +13, 2001-10-04 at +3). 2001-10-04 is the green case that undercut early and recovered the next day."
             },
             {
               "type": "paragraph",
