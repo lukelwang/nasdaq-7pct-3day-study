@@ -80,7 +80,7 @@ function FollowupEvidence({ data }: { data: FollowupData }) {
       <p className="muted">{data.metadata.definitions.day1_day2_day3} {data.metadata.definitions.closing_range}</p>
       <p className="muted">{data.metadata.definitions.color_groups}</p>
       <EvidenceTable title="Filtered events" columns={['Date', 'Color', 'CR day 1', 'CR day 2', 'CR day 3', 'Gain day 1', 'Gain day 2', 'Gain day 3', 'Day 3 − day 1 (pp)', '3-day return', 'Vs. 50 SMA', 'Vs. 200 SMA', '52w drawdown', 'Cycle drawdown', 'Days below 200 SMA', 'RV20', 'VIX', '+21d', '+63d', '+126d', '+252d', 'Held signal low 21d', "Mike’s notes"]} rows={data.events.map(event => [
-        event.date, colorTag(event.color_group), fmt(event.cr_day1, 3), fmt(event.cr_day2, 3), fmt(event.cr_day3, 3),
+        event.date, colorTag(event.row_color), fmt(event.cr_day1, 3), fmt(event.cr_day2, 3), fmt(event.cr_day3, 3),
         pct(event.gain_day1), pct(event.gain_day2), pct(event.gain_day3), fmt(event.gain_day3_minus_day1),
         pct(event.calc_3d_pct), pct(event.pct_vs_sma50), pct(event.pct_vs_sma200), pct(event.drawdown_52w_pct), pct(event.drawdown_cycle_pct),
         event.days_below_sma200, rate(event.rv20_ann_pct, 2), fmt(event.vix_close),

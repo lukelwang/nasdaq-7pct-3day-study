@@ -134,7 +134,9 @@ function Methodology({ data }: { data: StudyData }) {
   </div>
 }
 
-export function Study({ data, followup }: { data: StudyData; followup: FollowupData }) {
+export function Study({ data, followup, followupError, retryFollowup }: {
+  data: StudyData; followup?: FollowupData; followupError?: string | null; retryFollowup?: () => void
+}) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState('summary')
   const { metadata: meta } = data
@@ -164,7 +166,13 @@ export function Study({ data, followup }: { data: StudyData; followup: FollowupD
     <nav className="section-nav" aria-label="Study sections"><div className="nav-inner">{sections.map(([id, label]) => <a key={id} href={`#${id}`} className={activeSection === id ? 'active' : ''} aria-current={activeSection === id ? 'location' : undefined} onClick={() => setActiveSection(id)}>{label}</a>)}</div></nav>
     <main className="study-content">
       <Section index={0}><ExecutiveSummary data={data} onSelect={openExplorer} /></Section>
-      <Section index={1} intro={followup.metadata.title}><Followup data={followup} /></Section>
+      <Section index={1} intro={typeof followup?.metadata?.title === 'string' ? followup.metadata.title : undefined}>
+        <ErrorBoundary renderError={(error, retry) => <FollowupError title="Follow-up could not be displayed" error={error} onRetry={() => { retryFollowup?.(); retry() }} />}>
+          {followupError != null ? <FollowupError title="Follow-up data unavailable" error={followupError} onRetry={retryFollowup} />
+            : followup === undefined ? <div className="panel" role="status">Loading follow-up data…</div>
+            : <Followup data={followup} />}
+        </ErrorBoundary>
+      </Section>
       <Section index={2} intro="Compare normalized closes around each historical signal. Filter the sample to see how the median and distribution evolve."><EventStudy data={data} onSelect={setSelectedDate} selectedDate={selectedDate} /></Section>
       <Section index={3} intro="Forward close returns, favorable and adverse excursions, and low-undercut frequency by sample."><Matrix data={data} /></Section>
       <Section index={4} intro="Compare pre-signal and post-signal measurements across historical outcome groups."><Discriminators data={data} /></Section>
@@ -180,7 +188,13 @@ function describeError(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null; attempt: number }> {
+function FollowupError({ title, error, onRetry }: { title: string; error: string; onRetry?: () => void }) {
+  return <div className="panel followup-load-state" role="alert"><h3>{title}</h3><p>{error}</p><button type="button" onClick={onRetry}>Try again</button></div>
+}
+
+export class ErrorBoundary extends Component<{
+  children: ReactNode; renderError?: (error: string, retry: () => void) => ReactNode
+}, { error: string | null; attempt: number }> {
   state = { error: null as string | null, attempt: 0 }
 
   static getDerivedStateFromError(error: unknown) {
@@ -188,23 +202,40 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: s
   }
 
   render() {
-    if (this.state.error !== null) return <main className="load-state" role="alert"><h1>Study could not be displayed</h1><p>{this.state.error}</p><button type="button" onClick={() => this.setState(({ attempt }) => ({ error: null, attempt: attempt + 1 }))}>Try again</button></main>
+    if (this.state.error !== null) {
+      const retry = () => this.setState(({ attempt }) => ({ error: null, attempt: attempt + 1 }))
+      if (this.props.renderError) return this.props.renderError(this.state.error, retry)
+      return <main className="load-state" role="alert"><h1>Study could not be displayed</h1><p>{this.state.error}</p><button type="button" onClick={retry}>Try again</button></main>
+    }
     return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
   }
 }
 
 function StudyLoader() {
-  const [data, setData] = useState<{ study: StudyData; followup: FollowupData } | null>(null)
+  const [data, setData] = useState<StudyData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [followup, setFollowup] = useState<FollowupData>()
+  const [followupError, setFollowupError] = useState<string | null>(null)
+  const [followupAttempt, setFollowupAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    Promise.all([loadStudyData(), loadFollowupData()]).then(([study, followup]) => { if (active) setData({ study, followup }) }).catch(reason => { if (active) setError(describeError(reason)) })
+    loadStudyData().then(study => { if (active) setData(study) }).catch(reason => { if (active) setError(describeError(reason)) })
     return () => { active = false }
   }, [attempt])
+  useEffect(() => {
+    let active = true
+    loadFollowupData().then(result => { if (active) setFollowup(result) }).catch(reason => { if (active) setFollowupError(describeError(reason)) })
+    return () => { active = false }
+  }, [followupAttempt])
+  function retryFollowup() {
+    setFollowup(undefined)
+    setFollowupError(null)
+    setFollowupAttempt(value => value + 1)
+  }
   if (error !== null) return <main className="load-state" role="alert"><h1>Study data unavailable</h1><p>{error}</p><button type="button" onClick={() => { setError(null); setAttempt(value => value + 1) }}>Try again</button></main>
   if (!data) return <main className="load-state" role="status"><span className="loading-dot" /><h1>Loading study data…</h1></main>
-  return <Study data={data.study} followup={data.followup} />
+  return <Study data={data} followup={followup} followupError={followupError} retryFollowup={retryFollowup} />
 }
 
 export function App() {
