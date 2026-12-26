@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import data from '../public/data/study_data.json'
 import followup from '../public/data/followup_data.json'
 import followup2 from '../public/data/followup2_data.json'
+import followup3 from '../public/data/followup3_data.json'
 import { App, ErrorBoundary, Study } from './App'
 import * as EventStudyModule from './EventStudy'
 import type { StudyData } from './data'
@@ -13,11 +14,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const section = (id: string) => within(document.getElementById(id)!)
 const response = (payload: unknown) => ({ ok: true, json: async () => payload })
-const mockRuntimeData = (studyResponse = vi.fn().mockResolvedValue(response(data)), followupResponse = vi.fn().mockResolvedValue(response(followup)), followup2Response = vi.fn().mockResolvedValue(response(followup2))) => {
+const mockRuntimeData = (studyResponse = vi.fn().mockResolvedValue(response(data)), followupResponse = vi.fn().mockResolvedValue(response(followup)), followup2Response = vi.fn().mockResolvedValue(response(followup2)), followup3Response = vi.fn().mockResolvedValue(response(followup3))) => {
   const fetchMock = vi.fn((url: string) => {
     if (url === './data/study_data.json') return studyResponse()
     if (url === './data/followup_data.json') return followupResponse()
     if (url === './data/followup2_data.json') return followup2Response()
+    if (url === './data/followup3_data.json') return followup3Response()
     throw new Error(`Unexpected fetch: ${url}`)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -26,7 +28,7 @@ const mockRuntimeData = (studyResponse = vi.fn().mockResolvedValue(response(data
 
 function expectOriginalStudyAvailable() {
   const originalSections = ['summary', 'paths', 'returns', 'discriminators', 'positioning', 'explorer', 'methodology']
-  expect(Array.from(document.querySelectorAll('main .study-section:not(#followup):not(#followup2)'), element => element.id)).toEqual(originalSections)
+  expect(Array.from(document.querySelectorAll('main .study-section:not(#followup):not(#followup2):not(#followup3)'), element => element.id)).toEqual(originalSections)
   for (const id of originalSections) expect(section(id).getByRole('heading', { level: 2 })).toBeVisible()
   expect(screen.getByRole('heading', { name: data.metadata.title })).toBeVisible()
   expect(section('summary').getByRole('heading', { name: 'Historical episode outcomes' })).toBeVisible()
@@ -47,7 +49,7 @@ describe('Webster study app', () => {
     expect(fetchMock).toHaveBeenCalledWith('./data/followup_data.json')
     expect(fetchMock).toHaveBeenCalledWith('./data/followup2_data.json')
     expect(Array.from(document.querySelectorAll('main .study-section'), element => element.id)).toEqual([
-      'summary', 'followup', 'followup2', 'paths', 'returns', 'discriminators', 'positioning', 'explorer', 'methodology',
+      'summary', 'followup', 'followup2', 'followup3', 'paths', 'returns', 'discriminators', 'positioning', 'explorer', 'methodology',
     ])
     expect(screen.getByRole('link', { name: 'Follow-up' })).toHaveAttribute('href', '#followup')
     expect(screen.getByRole('link', { name: 'Follow-up 2' })).toHaveAttribute('href', '#followup2')
@@ -332,7 +334,7 @@ describe('Webster study app', () => {
       spy.mockRestore()
       fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
       expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
-      expect(fetchMock).toHaveBeenCalledTimes(6)
+      expect(fetchMock).toHaveBeenCalledTimes(8)
     } finally { spy.mockRestore() }
   })
 
@@ -382,5 +384,16 @@ describe('Webster study app', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('404')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { name: data.metadata.title })).toBeInTheDocument()
+  })
+
+  it('renders Follow-up 3 precedent analysis insight, levels, charts, outcome ranges and reconciliation', async () => {
+    mockRuntimeData()
+    render(<App />)
+    await screen.findByRole('heading', { name: followup3.insight.heading })
+    const f3 = section('followup3')
+    expect(f3.getByRole('heading', { name: followup3.levelsTable.heading })).toBeVisible()
+    expect(f3.getByRole('heading', { name: followup3.outcomeRangesTable.heading })).toBeVisible()
+    expect(f3.getByRole('heading', { name: followup3.reconciliationTable.heading })).toBeVisible()
+    expect(f3.getAllByRole('img')).toHaveLength(followup3.charts.length)
   })
 })
